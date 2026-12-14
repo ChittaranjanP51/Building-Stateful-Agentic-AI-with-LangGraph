@@ -1,0 +1,89 @@
+"""Nodes (agents) and the router of the blog workflow."""
+
+from typing import Literal
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.output_parsers import StrOutputParser
+
+from content_engine.graphs.blog.prompts import CONTENT_PROMPT, TITLE_PROMPT, TRANSLATE_PROMPT
+from content_engine.graphs.blog.state import BlogState
+
+ENGLISH_ALIASES = {"", "en", "eng", "english", "en-us", "en-gb"}
+
+
+def build_source(state: BlogState) -> str:
+    """Describe the input material, whether it is a topic, a transcript or both."""
+    parts = []
+    if topic := (state.get("topic") or "").strip():
+        parts.append(f"Topic: {topic}")
+    if transcript := (state.get("transcript") or "").strip():
+        parts.append(f"Transcript:\n{transcript}")
+    return "\n\n".join(parts)
+
+
+def clean_title(raw: str) -> str:
+    """Keep the first non-empty line and strip markdown, quotes and a 'Title:' prefix."""
+    decoration = "\"'*` "
+    line = next((ln.strip() for ln in raw.splitlines() if ln.strip()), "")
+    line = line.lstrip("#").strip(decoration)
+    if line.lower().startswith("title:"):
+        line = line[len("title:") :]
+    return line.strip(decoration)
+
+
+def strip_leading_h1(content: str) -> str:
+    """Drop a leading '# heading' line if the model repeated the title."""
+    text = content.lstrip()
+    if text.startswith("# "):
+        _, _, rest = text.partition("\n")
+        return rest.lstrip()
+    return text
+
+
+def needs_translation(language: str | None) -> bool:
+    return (language or "").strip().lower() not in ENGLISH_ALIASES
+
+
+class BlogNodes:
+    """Each method is one LangGraph node. The LLM is injected so tests can fake it."""
+
+    def __init__(self, llm: BaseChatModel) -> None:
+        parser = StrOutputParser()
+        self.title_chain = (TITLE_PROMPT | llm | parser).with_config(run_name="title_chain")
+        self.content_chain = (CONTENT_PROMPT | llm | parser).with_config(run_name="content_chain")
+        self.translate_chain = (TRANSLATE_PROMPT | llm | parser).with_config(
+            run_name="translate_chain"
+        )
+
+    def title_agent(self, state: BlogState) -> BlogState:
+        raw = self.title_chain.invoke({"source": build_source(state)})
+        return {"title": clean_title(raw)}
+
+    def content_agent(self, state: BlogState) -> BlogState:
+        content = self.content_chain.invoke(
+            {"title": state["title"], "source": build_source(state)}
+        )
+        return {"content": strip_leading_h1(content), "translated": False}
+
+    def translation_agent(self, state: BlogState) -> BlogState:
+        language = state["language"].strip()
+        title, content = self.translate_chain.batch(
+            [
+                {"language": language, "text": state["title"]},
+                {"language": language, "text": state["content"]},
+            ]
+        )
+        return {
+            "title": clean_title(title),
+            "content": strip_leading_h1(content),
+            "translated": True,
+        }
+
+    @staticmethod
+    def finalize(state: BlogState) -> BlogState:
+        return {"final_content": f"# {state['title']}\n\n{state['content'].strip()}\n"}
+
+
+def route_after_content(state: BlogState) -> Literal["translation_agent", "finalize"]:
+    """Router (conditional edge): translate only when a non-English language is requested."""
+    return "translation_agent" if needs_translation(state.get("language")) else "finalize"
