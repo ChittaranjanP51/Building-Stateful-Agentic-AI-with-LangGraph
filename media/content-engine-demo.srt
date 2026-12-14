@@ -1,0 +1,99 @@
+1
+00:00:00,300 --> 00:00:05,121
+This is a multi-agent content engine,
+built with LangGraph, FastAPI and
+
+2
+00:00:05,121 --> 00:00:07,807
+Streamlit, running locally on a laptop.
+
+3
+00:00:08,450 --> 00:00:13,665
+One command with uv sets up a locked,
+reproducible environment, and all 59 tests
+
+4
+00:00:13,665 --> 00:00:15,579
+pass without calling a model.
+
+5
+00:00:15,579 --> 00:00:17,718
+Then we launch the Streamlit app.
+
+6
+00:00:18,650 --> 00:00:21,011
+Give it a topic and choose a language.
+
+7
+00:00:21,011 --> 00:00:23,869
+Four agents work through a LangGraph
+workflow.
+
+8
+00:00:23,869 --> 00:00:29,048
+One brainstorms the title, one writes the
+post, a router checks the language, and a
+
+9
+00:00:29,048 --> 00:00:31,574
+translation agent rewrites it in French.
+
+10
+00:00:31,574 --> 00:00:35,365
+The result is a publish-ready post, with a
+Markdown download.
+
+11
+00:00:36,450 --> 00:00:38,491
+The writing assistant has memory.
+
+12
+00:00:38,491 --> 00:00:42,016
+A LangGraph checkpointer stores each
+conversation thread.
+
+13
+00:00:45,417 --> 00:00:49,597
+So when I ask which idea fits best, it
+still knows who my audience is.
+
+14
+00:00:52,117 --> 00:00:55,606
+The research agent decides for itself when
+it needs a tool.
+
+15
+00:00:55,606 --> 00:00:59,983
+Here it calls a calculator, reads the
+result, and turns it into an answer.
+
+16
+00:01:00,917 --> 00:01:04,742
+The coding agent writes Python and runs it
+in a separate process.
+
+17
+00:01:04,742 --> 00:01:09,426
+The first attempt fails, so it reads the
+error, fixes its own code, and runs it
+
+18
+00:01:09,426 --> 00:01:10,627
+again, successfully.
+
+19
+00:01:15,817 --> 00:01:21,153
+Every agent is also a FastAPI endpoint,
+ready to plug into other apps, and every
+
+20
+00:01:21,153 --> 00:01:23,247
+run can be traced in LangSmith.
+
+21
+00:01:25,533 --> 00:01:26,189
+Topic in.
+
+22
+00:01:26,189 --> 00:01:27,864
+Publish-ready blog out.
