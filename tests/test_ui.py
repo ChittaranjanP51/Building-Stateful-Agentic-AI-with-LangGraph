@@ -18,7 +18,9 @@ def ui_responder(messages):
     if isinstance(prompt, ToolMessage):
         return f"The result is {prompt.text}."
     text = prompt.text
-    if text.startswith(("Brainstorm", "Write a blog post", "Translate", "Compare")):
+    if text.startswith(
+        ("Brainstorm", "Write a blog post", "Translate", "Back-translate", "Compare")
+    ):
         return blog_responder(messages)
     if text.startswith("Task:"):
         return "```python\nprint(sum(range(10)))\n```"
@@ -49,10 +51,19 @@ def test_blog_page_generates_and_translates(app):
     assert not app.exception
     step_labels = [s.label for s in app.status]
     assert "Translation agent" in step_labels
+    assert "Back-translation into English" in step_labels
     assert "Translation reviewer" in step_labels
     assert "Post ready" in step_labels
     assert not app.warning
-    assert "Draft before translation" in [e.label for e in app.expander]
+    assert [tab.label.rsplit(": ", 1)[-1] for tab in app.tabs] == [
+        "French post",
+        "Compare in English",
+    ]
+    bodies = [m.value for m in app.markdown]
+    assert "**English draft**" in bodies
+    assert "**Back-translation from French**" in bodies
+    # Side by side: the draft and the back-translation, with headings two levels smaller.
+    assert bodies.count("### Stateful Agents 101\n\nIntro paragraph.\n\n#### Section\nBody.") == 2
     assert any("# [FR] Stateful Agents 101" in m.value for m in app.markdown)
     assert app.download_button  # Markdown export is offered
 

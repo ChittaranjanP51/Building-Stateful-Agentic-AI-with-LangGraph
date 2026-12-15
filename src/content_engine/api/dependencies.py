@@ -16,12 +16,12 @@ from content_engine.graphs import (
     build_coding_graph,
     build_tool_agent_graph,
 )
-from content_engine.llm import get_llm
+from content_engine.llm import get_llm, get_review_llm
 
 
 @lru_cache
 def get_blog_graph() -> CompiledStateGraph:
-    return build_blog_graph(get_llm())
+    return build_blog_graph(get_llm(), review_llm=get_review_llm())
 
 
 @lru_cache

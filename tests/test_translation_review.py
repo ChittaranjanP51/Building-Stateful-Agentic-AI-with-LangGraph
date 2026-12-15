@@ -1,17 +1,23 @@
-"""The translation check: plain-code comparisons, the reviewer's verdict, and the CLI."""
+"""The translation check: plain-code comparisons, the back-translation, the reviewer's
+verdict, and the CLI."""
 
 import pytest
 
 from content_engine import cli
 from content_engine.graphs import build_blog_graph
-from content_engine.graphs.blog.review import find_mismatches, parse_verdict
+from content_engine.graphs.blog.review import (
+    find_mismatches,
+    find_negation_changes,
+    parse_verdict,
+)
 from tests.fakes import FunctionChatModel, last_text
 
 DRAFT = "We ran 59 tests.\n\n## Setup\n\nIt took 10,000 ms.\n\n## Results\n\nUp by 7.5%."
+ORIGINAL = f"# Testing agents\n\n{DRAFT}"  # what the back-translation should match
 
 
-def build_graph(translation, verdict):
-    """A blog graph whose fake model returns this translation and this review."""
+def build_graph(translation, verdict, back_translation=ORIGINAL):
+    """A blog graph whose fake model returns this translation, back-translation and review."""
 
     def responder(messages):
         prompt = last_text(messages)
@@ -19,6 +25,8 @@ def build_graph(translation, verdict):
             return "Testing agents"
         if prompt.startswith("Write a blog post"):
             return DRAFT
+        if prompt.startswith("Back-translate"):
+            return back_translation
         if prompt.startswith("Translate"):
             return translation if "\n\nWe ran" in prompt else "Tester des agents"
         return verdict
@@ -26,7 +34,7 @@ def build_graph(translation, verdict):
     return build_blog_graph(FunctionChatModel(responder=responder, calls=[]))
 
 
-# --- Sections and numbers ----------------------------------------------------
+# --- Structure and numbers ---------------------------------------------------
 @pytest.mark.parametrize(
     ("original", "translation"),
     [
@@ -73,6 +81,94 @@ def test_comments_in_code_are_not_sections():
     assert find_mismatches(original, translation) == []
 
 
+@pytest.mark.parametrize(
+    ("original", "translation", "problem"),
+    [
+        (
+            "Takeaways:\n\n- One\n- Two\n- Three",
+            "Points clés :\n\n- Un\n- Deux",
+            "List items: 3 in the original, 2 in the translation.",
+        ),
+        (
+            "Run it:\n\n```bash\nuv sync\n```",
+            "Lancez-le :",
+            "Code blocks: 1 in the original, 0 in the translation.",
+        ),
+        (
+            "See [the guide](https://docs.example.com/guide).",
+            "Voir [le guide](https://docs.example.com/guia).",
+            "Links missing from the translation: https://docs.example.com/guide. "
+            "Links only in the translation: https://docs.example.com/guia.",
+        ),
+        (
+            "Pass a `thread_id`.",
+            "Passez un `id_de_fil`.",
+            "Inline code missing from the translation: `thread_id`. "
+            "Inline code only in the translation: `id_de_fil`.",
+        ),
+    ],
+)
+def test_lost_structure_links_and_code_are_reported(original, translation, problem):
+    assert find_mismatches(original, translation) == [problem]
+
+
+@pytest.mark.parametrize(
+    ("original", "translation"),
+    [
+        ("1. Plan\n2. Build", "१. योजना\n२. निर्माण"),  # numbered list, Hindi digits
+        ("Read https://example.com.", "Lisez https://example.com !"),  # end punctuation
+        ("Set `LLM_PROVIDER`.", "Définissez `LLM_PROVIDER`."),
+    ],
+)
+def test_kept_structure_links_and_code_pass(original, translation):
+    assert find_mismatches(original, translation) == []
+
+
+# --- Negations, through the back-translation -----------------------------------
+@pytest.mark.parametrize(
+    ("original", "back_translation"),
+    [
+        ("It isn't free. We never retry.", "It is not free. We do not ever retry."),
+        ("Run it without a key.", "Run it with no key."),
+        ("You cannot skip it.", "You can\u2019t skip it."),
+    ],
+)
+def test_reworded_negations_are_fine(original, back_translation):
+    assert find_negation_changes(original, back_translation) == []
+
+
+def test_dropped_not_names_the_paragraph():
+    original = "Caching is not free.\n\nIt saves money on every repeated prompt you send."
+    back_translation = "Caching is free.\n\nIt saves money on every repeated prompt you send."
+    assert find_negation_changes(original, back_translation) == [
+        'Negations ("not", "never", "no" ...) in "Caching is not free.": '
+        "1 in the original, 0 in the back-translation."
+    ]
+
+
+def test_added_not_quotes_the_start_of_a_long_paragraph():
+    original = "- **Retries** are cheap when the cache already holds the answer."
+    back_translation = "- **Retries** are not cheap when the cache already holds the answer."
+    assert find_negation_changes(original, back_translation) == [
+        'Negations ("not", "never", "no" ...) in "Retries are cheap when the cache…": '
+        "0 in the original, 1 in the back-translation."
+    ]
+
+
+def test_paragraphs_that_dont_line_up_are_compared_as_a_whole():
+    original = "Caching is not free.\n\nIt saves money."
+    back_translation = "Caching is free. It saves money."
+    assert find_negation_changes(original, back_translation) == [
+        'Negations ("not", "never", "no" ...): 1 in the original, 0 in the back-translation.'
+    ]
+
+
+def test_code_is_not_checked_for_negations():
+    original = "Check it:\n\n```python\nif not ok:\n    retry()\n```"
+    back_translation = "Check it:\n\n```python\nif ok:\n    retry()\n```"
+    assert find_negation_changes(original, back_translation) == []
+
+
 # --- The reviewer's answer -----------------------------------------------------
 @pytest.mark.parametrize("answer", ["PASS", "pass", "**PASS**", "\nPASS.\n"])
 def test_clear_pass(answer):
@@ -115,13 +211,28 @@ def test_model_can_fail_a_translation_the_code_accepts():
     assert state["review_notes"] == ["The intro says the opposite."]
 
 
+def test_back_translation_catches_a_flipped_meaning_the_model_passed():
+    back_translation = ORIGINAL.replace("It took", "It did not take")
+    state = build_graph(DRAFT, "PASS", back_translation).invoke(
+        {"topic": "x", "language": "French"}
+    )
+    assert state["back_translation"] == back_translation
+    assert state["review_passed"] is False
+    assert state["review_notes"] == [
+        'Negations ("not", "never", "no" ...) in "It took 10,000 ms.": '
+        "0 in the original, 1 in the back-translation."
+    ]
+
+
 def test_cli_prints_the_notes_and_still_writes_the_post(monkeypatch, capsys, tmp_path):
     graph = build_graph(DRAFT, "FAIL\n- The intro says the opposite.")
     monkeypatch.setattr(cli, "get_llm", lambda **kwargs: None)
-    monkeypatch.setattr(cli, "build_blog_graph", lambda llm: graph)
-    out = tmp_path / "post.md"
+    monkeypatch.setattr(cli, "get_review_llm", lambda **kwargs: None)
+    monkeypatch.setattr(cli, "build_blog_graph", lambda llm, **kwargs: graph)
+    out, back = tmp_path / "post.md", tmp_path / "post.en.md"
 
-    cli.main(["x", "--language", "French", "-o", str(out)])
+    cli.main(["x", "--language", "French", "-o", str(out), "--back-translation", str(back)])
 
     assert "- The intro says the opposite." in capsys.readouterr().err
     assert out.read_text(encoding="utf-8").startswith("# Tester des agents")
+    assert back.read_text(encoding="utf-8") == ORIGINAL + "\n"

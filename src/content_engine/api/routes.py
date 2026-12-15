@@ -27,7 +27,7 @@ from content_engine.api.schemas import (
     ToolCall,
 )
 from content_engine.config import get_settings
-from content_engine.llm import default_model
+from content_engine.llm import default_model, review_choice
 
 router = APIRouter()
 
@@ -44,18 +44,22 @@ def _thread_config(thread_id: str, run_name: str) -> RunnableConfig:
 @router.get("/health", response_model=HealthResponse, tags=["meta"])
 async def health() -> HealthResponse:
     settings = get_settings()
+    review_provider, review_model, _ = review_choice()
     return HealthResponse(
         status="ok",
         version=__version__,
         provider=settings.provider,
         model=default_model(settings.provider),
+        review_provider=review_provider,
+        review_model=review_model,
         langsmith_tracing=settings.langsmith_tracing,
     )
 
 
 @router.post("/generate_blog", response_model=BlogResponse, tags=["content"])
 async def generate_blog(request: BlogRequest, graph: BlogGraph) -> BlogResponse:
-    """Run the multi-agent DAG: title -> content -> (translate -> review?) -> final content."""
+    """Run the multi-agent DAG: title -> content -> (translate -> back-translate -> review?)
+    -> final content."""
     state = await graph.ainvoke(
         {
             "topic": request.topic or "",
@@ -72,6 +76,7 @@ async def generate_blog(request: BlogRequest, graph: BlogGraph) -> BlogResponse:
         final_content=state["final_content"],
         original_title=state.get("original_title"),
         original_content=state.get("original_content"),
+        back_translation=state.get("back_translation"),
         review_passed=state.get("review_passed"),
         review_notes=state.get("review_notes", []),
     )

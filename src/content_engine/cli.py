@@ -6,12 +6,13 @@ import sys
 from pathlib import Path
 
 from content_engine.graphs import build_blog_graph
-from content_engine.llm import MissingAPIKeyError, get_llm
+from content_engine.llm import MissingAPIKeyError, get_llm, get_review_llm
 
 STEP_LABELS = {
     "title_agent": "Title brainstorming agent",
     "content_agent": "Content generation agent",
     "translation_agent": "Translation agent",
+    "back_translator": "Back-translation into English",
     "translation_reviewer": "Translation reviewer",
     "finalize": "Final content",
 }
@@ -29,6 +30,13 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--model", help="Model ID (defaults to GROQ_MODEL / OPENAI_MODEL).")
     parser.add_argument("-o", "--output", type=Path, help="Write the Markdown to this file.")
+    parser.add_argument(
+        "--back-translation",
+        type=Path,
+        metavar="FILE",
+        help="For a translated post, write its translation back into English to this file, "
+        "to compare with the English draft.",
+    )
     args = parser.parse_args(argv)
 
     transcript = args.transcript.read_text(encoding="utf-8") if args.transcript else ""
@@ -36,7 +44,10 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("give a topic or --transcript")
 
     try:
-        graph = build_blog_graph(get_llm(provider=args.provider, model=args.model))
+        graph = build_blog_graph(
+            get_llm(provider=args.provider, model=args.model),
+            review_llm=get_review_llm(provider=args.provider, model=args.model),
+        )
     except MissingAPIKeyError as exc:
         sys.exit(f"error: {exc}")
 
@@ -51,6 +62,9 @@ def main(argv: list[str] | None = None) -> None:
         print("Check the translation before you publish:", file=sys.stderr)
         for note in notes:
             print(f"  - {note}", file=sys.stderr)
+    if args.back_translation and final.get("back_translation"):
+        args.back_translation.write_text(final["back_translation"] + "\n", encoding="utf-8")
+        print(f"Back-translation saved to {args.back_translation}", file=sys.stderr)
 
     markdown = final["final_content"]
     if args.output:

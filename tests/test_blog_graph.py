@@ -16,6 +16,8 @@ def blog_responder(messages):
         return '"Title: Stateful Agents 101"'
     if prompt.startswith("Write a blog post"):
         return "# Stateful Agents 101\n\nIntro paragraph.\n\n## Section\nBody."
+    if prompt.startswith("Back-translate"):
+        return prompt.split("\n\n", 1)[1].replace("[FR] ", "")
     if prompt.startswith("Translate"):
         text = prompt.split("\n\n", 1)[1]
         return f"[FR] {text}"
@@ -49,9 +51,20 @@ def test_other_language_routes_through_translation(llm):
     assert state["final_content"].startswith("# [FR] Stateful Agents 101")
     assert state["original_title"] == "Stateful Agents 101"
     assert state["original_content"].startswith("Intro paragraph.")
+    assert state["back_translation"].startswith("# Stateful Agents 101\n\nIntro paragraph.")
     assert state["review_passed"] is True
     assert state["review_notes"] == []
-    assert len(llm.calls) == 5
+    assert len(llm.calls) == 6
+
+
+def test_a_separate_model_back_translates_and_reviews(llm):
+    reviewer = FunctionChatModel(responder=blog_responder, calls=[])
+    graph = build_blog_graph(llm, review_llm=reviewer)
+    state = graph.invoke({"topic": "LangGraph", "language": "French"})
+
+    assert state["review_passed"] is True
+    assert [last_text(call).split()[0] for call in reviewer.calls] == ["Back-translate", "Compare"]
+    assert len(llm.calls) == 4  # title, body, and the translations of both
 
 
 def test_transcript_is_sent_to_the_agents(llm):
@@ -71,6 +84,7 @@ def test_stream_reports_each_node(llm):
         "title_agent",
         "content_agent",
         "translation_agent",
+        "back_translator",
         "translation_reviewer",
         "finalize",
     ]

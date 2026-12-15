@@ -35,6 +35,12 @@ class BlogResponse(BaseModel):
     original_content: str | None = Field(
         default=None, description="Body before translation. Null for English posts."
     )
+    back_translation: str | None = Field(
+        default=None,
+        description="The translation translated back into English by a separate call, as "
+        "Markdown, so someone who doesn't read the language can compare it with the "
+        "original. Null for English posts.",
+    )
     review_passed: bool | None = Field(
         default=None,
         description="Whether the translation matched the original. Null for English posts.",
@@ -99,4 +105,6 @@ class HealthResponse(BaseModel):
     version: str
     provider: str
     model: str
+    review_provider: str = Field(description="Provider of the translation reviewer.")
+    review_model: str = Field(description="Model that back-translates and reviews translations.")
     langsmith_tracing: bool

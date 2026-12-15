@@ -6,12 +6,17 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.output_parsers import StrOutputParser
 
 from content_engine.graphs.blog.prompts import (
+    BACK_TRANSLATE_PROMPT,
     CONTENT_PROMPT,
     REVIEW_PROMPT,
     TITLE_PROMPT,
     TRANSLATE_PROMPT,
 )
-from content_engine.graphs.blog.review import find_mismatches, parse_verdict
+from content_engine.graphs.blog.review import (
+    find_mismatches,
+    find_negation_changes,
+    parse_verdict,
+)
 from content_engine.graphs.blog.state import BlogState
 
 ENGLISH_ALIASES = {"", "en", "eng", "english", "en-us", "en-gb"}
@@ -56,16 +61,26 @@ def needs_translation(language: str | None) -> bool:
 
 
 class BlogNodes:
-    """Each method is one LangGraph node. The LLM is injected so tests can fake it."""
+    """Each method is one LangGraph node. The LLMs are injected so tests can fake them.
 
-    def __init__(self, llm: BaseChatModel) -> None:
+    ``review_llm`` back-translates and reviews the translation. It can be a different model
+    from ``llm``, so the model that translates isn't the only one checking its work.
+    """
+
+    def __init__(self, llm: BaseChatModel, review_llm: BaseChatModel | None = None) -> None:
+        review_llm = review_llm or llm
         parser = StrOutputParser()
         self.title_chain = (TITLE_PROMPT | llm | parser).with_config(run_name="title_chain")
         self.content_chain = (CONTENT_PROMPT | llm | parser).with_config(run_name="content_chain")
         self.translate_chain = (TRANSLATE_PROMPT | llm | parser).with_config(
             run_name="translate_chain"
         )
-        self.review_chain = (REVIEW_PROMPT | llm | parser).with_config(run_name="review_chain")
+        self.back_translate_chain = (BACK_TRANSLATE_PROMPT | review_llm | parser).with_config(
+            run_name="back_translate_chain"
+        )
+        self.review_chain = (REVIEW_PROMPT | review_llm | parser).with_config(
+            run_name="review_chain"
+        )
 
     def title_agent(self, state: BlogState) -> BlogState:
         raw = self.title_chain.invoke({"source": build_source(state)})
@@ -93,6 +108,19 @@ class BlogNodes:
             "translated": True,
         }
 
+    def back_translator(self, state: BlogState) -> BlogState:
+        """Translate the translation back into English, in a call that never sees the draft.
+
+        Someone who doesn't read the language can then compare two English texts.
+        """
+        text = self.back_translate_chain.invoke(
+            {
+                "language": state["language"].strip(),
+                "text": to_markdown(state["title"], state["content"]),
+            }
+        )
+        return {"back_translation": text.strip()}
+
     def translation_reviewer(self, state: BlogState) -> BlogState:
         """Compare the translation with the original draft. Reports, never rewrites."""
         original = to_markdown(state["original_title"], state["original_content"])
@@ -104,7 +132,11 @@ class BlogNodes:
                 "translation": translation,
             }
         )
-        notes = find_mismatches(original, translation) + parse_verdict(answer)
+        notes = (
+            find_mismatches(original, translation)
+            + find_negation_changes(original, state["back_translation"])
+            + parse_verdict(answer)
+        )
         return {"review_passed": not notes, "review_notes": notes}
 
     @staticmethod

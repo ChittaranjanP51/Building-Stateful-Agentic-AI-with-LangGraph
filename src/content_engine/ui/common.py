@@ -20,6 +20,8 @@ from content_engine.llm import (
     MissingAPIKeyError,
     default_model,
     get_llm,
+    missing_review_key_message,
+    review_choice,
 )
 
 
@@ -104,6 +106,29 @@ def require_llm(temperature: float | None = None) -> BaseChatModel:
             f"and restart the app. Get a key at [{info.key_url}]({info.key_url}). "
             "To look around without a key, choose **Demo** in the sidebar.",
             title=f"Add a {info.label} API key to start",
+            icon=":material/key:",
+        )
+        st.stop()
+
+
+def require_review_llm() -> BaseChatModel:
+    """Return the model that back-translates and reviews translations, at temperature 0.
+
+    Call it after ``require_llm``. It is this session's model unless REVIEW_PROVIDER or
+    REVIEW_MODEL picks another one; a missing key for that one stops the page.
+    """
+    provider: ProviderName = st.session_state.get("provider") or get_settings().provider
+    review_provider, review_model, api_key = review_choice(
+        provider,
+        st.session_state.get(f"model_{provider}") or default_model(provider),
+        st.session_state.get(f"api_key_{provider}") or None,
+    )
+    try:
+        return _cached_llm(review_provider, review_model, 0, api_key)
+    except MissingAPIKeyError:
+        st.error(
+            missing_review_key_message(review_provider),
+            title="Add a key for the translation reviewer",
             icon=":material/key:",
         )
         st.stop()

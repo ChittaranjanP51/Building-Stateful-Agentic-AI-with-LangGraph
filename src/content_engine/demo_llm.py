@@ -132,6 +132,25 @@ _KNOWN_TOPICS_FR = {
         "la création d'agents IA avec état grâce à LangGraph"
     ),
 }
+# For the translation back into English.
+_KNOWN_TITLES_EN = {fr: en for en, fr in _KNOWN_TITLES_FR.items()}
+_KNOWN_TOPICS_EN = {
+    "la création d'agents IA avec état grâce à LangGraph": (
+        "building stateful AI agents with LangGraph"
+    ),
+}
+
+
+def _back_translate(language: str, text: str) -> str:
+    """Translate a demo translation back into English."""
+    if language.lower() not in _FRENCH:  # demo "translations" only tag the English text
+        return text.replace(f"[{language}] ", "")
+    title, _, body = text.partition("\n\n")
+    title_fr = title.removeprefix("# ").strip()
+    topic = re.search(r"\*\*(.+?)\*\*", body)
+    topic_fr = topic.group(1) if topic else "LangGraph"
+    topic_en = _KNOWN_TOPICS_EN.get(topic_fr, topic_fr)
+    return f"# {_KNOWN_TITLES_EN.get(title_fr, title_fr)}\n\n{_BLOG_EN.format(topic=topic_en)}"
 
 
 def _blog_reply(prompt: str) -> str | None:
@@ -154,6 +173,9 @@ def _blog_reply(prompt: str) -> str | None:
         topic = re.search(r"\*\*(.+?)\*\*", text)
         topic_en = topic.group(1) if topic else "LangGraph"
         return _BLOG_FR.format(topic=_KNOWN_TOPICS_FR.get(topic_en.lower(), topic_en))
+    if back := re.match(r"Back-translate the (.+?) text below into English", prompt):
+        text = prompt.split("\n\n", 1)[1] if "\n\n" in prompt else ""
+        return _back_translate(back.group(1).strip(), text)
     if review := re.match(r"Compare the (.+?) translation below", prompt):
         if review.group(1).strip().lower() in _FRENCH:
             return "PASS"

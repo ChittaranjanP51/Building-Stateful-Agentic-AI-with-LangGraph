@@ -29,7 +29,8 @@ flowchart LR
         T --> C[Content agent]
         C --> R{Router:<br/>translate?}
         R -- non-English --> TR[Translation agent]
-        TR --> RV[Translation reviewer]
+        TR --> BT[Back-translation<br/>into English]
+        BT --> RV[Translation reviewer]
         R -- English --> F([Final content])
         RV --> F
     end
@@ -47,7 +48,7 @@ The project includes four LangGraph workflows. Each one covers a core idea:
 
 | Graph | What it shows | Where |
 |---|---|---|
-| **Blog generator** | Multi-agent DAG, shared typed state, conditional routing (the router only sends non-English requests to the translation agent), a reviewer that [checks each translation](#how-translations-are-checked) | [graphs/blog](src/content_engine/graphs/blog/) |
+| **Blog generator** | Multi-agent DAG, shared typed state, conditional routing (the router only sends non-English requests to the translation agent), a back-translation and a reviewer that [check each translation](#how-translations-are-checked) | [graphs/blog](src/content_engine/graphs/blog/) |
 | **Chat with memory** | Stateful graphs: a checkpointer stores each conversation by `thread_id`; only the last N messages are sent to the model | [graphs/chatbot](src/content_engine/graphs/chatbot/) |
 | **Research agent** | Tool use and reasoning (ReAct loop): the model calls Wikipedia, a safe calculator, a clock and a text-stats tool, then answers | [graphs/tool_agent](src/content_engine/graphs/tool_agent/) |
 | **Coding agent** | Generates Python, **executes it**, reads the error and fixes its own code (up to N attempts) | [graphs/coding](src/content_engine/graphs/coding/) |
@@ -57,19 +58,33 @@ Every graph takes the LLM as a parameter, so the provider is a setting, not code
 
 ### How translations are checked
 
-The workflow keeps the draft from before translation, and a reviewer step compares the two:
+The workflow keeps the English draft, and checks the translation in three ways:
 
-- **Sections and numbers** are compared in plain code ([review.py](src/content_engine/graphs/blog/review.py)),
-  so this part doesn't depend on a model. It reads other number formats and scripts: `1,000.5`,
-  `1.000,5` and `१,०००.५` all count as the same number.
-- **Meaning** is compared by the LLM, which answers pass or fail with notes.
+- **Plain code** ([review.py](src/content_engine/graphs/blog/review.py)) compares the
+  translation with the draft: section headings, list items, code blocks, numbers, links and
+  inline code. This part doesn't depend on a model. It reads other number formats and scripts:
+  `1,000.5`, `1.000,5` and `१,०००.५` all count as the same number.
+- **A back-translation** translates the post back into English, in a separate call that never
+  sees the draft. Plain code then counts negations ("not", "never", "no" and similar) in each
+  paragraph of both English texts, so a dropped or added "not" is reported with the paragraph
+  it is in.
+- **The LLM reviewer** compares the meaning of the translation and the draft, and answers pass
+  or fail with notes. An answer that isn't a clear pass counts as a fail.
 
-The reviewer never edits the text. The UI and the API return its verdict and notes, and the CLI
-prints the notes. An answer that isn't a clear pass counts as a fail.
+Nothing is rewritten: every check only reports. The UI shows the notes, and its **Compare in
+English** tab puts the draft and the back-translation side by side, so someone who doesn't read
+the language can check that the meaning survived. The API returns the notes and the
+back-translation; the CLI prints the notes and saves the back-translation with
+`--back-translation FILE`.
 
-This is a check, not an approval. The same model translates and reviews, so it can miss its own
-mistakes. A number that was converted (10 million to 1 करोड़) or written as a word is flagged even
-when it's right. Have someone who reads the language check the post before you publish it.
+By default, the model that translates also back-translates and reviews, so it can repeat its own
+mistake. Set a different one for those two steps with `REVIEW_PROVIDER` and `REVIEW_MODEL` (see
+[LLM providers](#llm-providers)). The reviewer runs at temperature 0, so its verdict doesn't
+change from run to run.
+
+This is a check, not an approval. A back-translation won't show clumsy wording, and a number
+that was converted (10 million to 1 करोड़) or written as a word is flagged even when it's right.
+Have someone who reads the language check the post before you publish it.
 
 ### LLM providers
 
@@ -82,6 +97,11 @@ when it's right. Have someone who reads the language check the post before you p
 
 With `LLM_PROVIDER=auto` (the default), the app uses whichever key is set, Groq first. You can
 also switch provider and model per session in the Streamlit sidebar.
+
+To have a different model check translations, set `REVIEW_PROVIDER` (`groq`, `openai` or
+`demo`), `REVIEW_MODEL`, or both. That model back-translates and reviews; the main model still
+writes and translates. `REVIEW_PROVIDER` needs that provider's key in `.env`. `/health` shows
+which model reviews.
 
 **About "Llama 3":** Groq **retired its Llama 3.x chat models** (`llama-3.3-70b-versatile`,
 `llama-3.1-8b-instant`) for free and developer tiers on **2026-08-16**, and its Llama 4 models
@@ -115,7 +135,7 @@ Run whichever interface you need:
 uv run streamlit run app.py                         # Web UI      -> http://localhost:8501
 uv run content-engine-api                           # REST API    -> http://127.0.0.1:8000/docs
 uv run content-engine "Why AI agents need memory"   # CLI, prints Markdown
-uv run content-engine "LangGraph basics" --language Hindi -o post.md
+uv run content-engine "LangGraph basics" --language Hindi -o post.md --back-translation post.en.md
 uv run content-engine "LangGraph basics" --provider openai
 ```
 
@@ -125,8 +145,8 @@ Interactive docs are at `/docs` once the API is running.
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/health` | | status, model, tracing on/off |
-| POST | `/generate_blog` | `{"topic": "...", "transcript": "...", "language": "French"}`, with a topic, a transcript or both | `title`, `content`, `translated`, `final_content` (Markdown); for translations also `original_title`, `original_content`, `review_passed`, `review_notes` |
+| GET | `/health` | | status, model, review model, tracing on/off |
+| POST | `/generate_blog` | `{"topic": "...", "transcript": "...", "language": "French"}`, with a topic, a transcript or both | `title`, `content`, `translated`, `final_content` (Markdown); for translations also `original_title`, `original_content`, `back_translation`, `review_passed`, `review_notes` |
 | POST | `/chat` | `{"message": "...", "thread_id": "optional"}` | `reply`, `thread_id` (send it back to continue) |
 | POST | `/agent` | `{"message": "...", "thread_id": "optional"}` | `reply`, `thread_id`, `tool_calls` |
 | POST | `/generate_code` | `{"task": "..."}` | `code`, `stdout`, `stderr`, `success`, `attempts`, `history` |
@@ -208,7 +228,7 @@ can reach the UI or API. The agent then only writes code.
 ## Development
 
 ```bash
-uv run pytest               # 89 tests: graphs, providers, tools, executor, API, UI; no API key
+uv run pytest               # 114 tests: graphs, providers, tools, executor, API, UI; no API key
 uv run ruff check . && uv run ruff format .
 uv add <package>            # add a dependency (updates pyproject.toml and uv.lock)
 ```

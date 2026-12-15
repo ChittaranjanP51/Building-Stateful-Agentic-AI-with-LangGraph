@@ -118,6 +118,43 @@ def get_llm(
     raise ValueError(f"Unknown LLM provider: {provider!r}")
 
 
+def review_choice(
+    provider: ProviderName | None = None, model: str | None = None, api_key: str | None = None
+) -> tuple[ProviderName, str, str | None]:
+    """Provider, model and API key of the translation reviewer, given the writer's.
+
+    REVIEW_PROVIDER and REVIEW_MODEL pick a different model, so the model that translated
+    isn't the only one checking its work. Without them, the writer's model reviews.
+    """
+    settings = get_settings()
+    provider = provider or settings.provider
+    if settings.review_provider and settings.review_provider != provider:
+        provider, model, api_key = settings.review_provider, None, None
+    return provider, settings.review_model or model or default_model(provider), api_key
+
+
+def get_review_llm(
+    provider: ProviderName | None = None, model: str | None = None, api_key: str | None = None
+) -> BaseChatModel:
+    """The translation reviewer's model, at temperature 0 so its verdict is repeatable."""
+    provider, model, api_key = review_choice(provider, model, api_key)
+    try:
+        return get_llm(provider=provider, model=model, temperature=0, api_key=api_key)
+    except MissingAPIKeyError:
+        if provider != get_settings().review_provider:
+            raise
+        raise MissingAPIKeyError(missing_review_key_message(provider)) from None
+
+
+def missing_review_key_message(provider: ProviderName) -> str:
+    info = PROVIDERS[provider]
+    return (
+        f"The translation reviewer uses {info.label} (REVIEW_PROVIDER), but {info.key_env} is "
+        f"not set. Add it to your .env file (get one at {info.key_url}), or remove "
+        "REVIEW_PROVIDER so the model that translates also reviews."
+    )
+
+
 def _secret(value) -> str | None:
     return value.get_secret_value() if value else None
 

@@ -54,6 +54,23 @@ TRANSLATE_PROMPT = ChatPromptTemplate.from_messages(
     ]
 )
 
+BACK_TRANSLATE_PROMPT = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "You are a professional translator. You translate literally and faithfully, and "
+            "you never fix, improve or complete the text you are given.",
+        ),
+        (
+            "human",
+            "Back-translate the {language} text below into English, as literally as you can. "
+            "Keep every negation, number, list item and link exactly as the text has it, even "
+            "where it looks wrong, and keep the Markdown structure. "
+            "Return ONLY the English text.\n\n{text}",
+        ),
+    ]
+)
+
 REVIEW_PROMPT = ChatPromptTemplate.from_messages(
     [
         (

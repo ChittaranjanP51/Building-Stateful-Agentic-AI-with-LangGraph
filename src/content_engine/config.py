@@ -4,7 +4,7 @@ from functools import lru_cache
 from typing import Literal
 
 from dotenv import load_dotenv
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # LangSmith reads LANGSMITH_* straight from os.environ, so export .env into the
@@ -32,6 +32,17 @@ class Settings(BaseSettings):
     # Any OpenAI-compatible server, e.g. Ollama (http://localhost:11434/v1) to run
     # Llama 3 locally, Azure OpenAI or OpenRouter.
     openai_base_url: str | None = None
+
+    # --- Translation reviewer ---------------------------------------------
+    # The model that back-translates and reviews a translation. Unset, the model that
+    # translated checks its own work; set either one to use a different model.
+    review_provider: ProviderName | None = None
+    review_model: str | None = None
+
+    @field_validator("review_provider", "review_model", mode="before")
+    @classmethod
+    def _empty_is_unset(cls, value: object) -> object:
+        return value or None  # REVIEW_PROVIDER= in .env means "unset"
 
     # --- Observability (LangSmith) ---------------------------------------
     langsmith_tracing: bool = False

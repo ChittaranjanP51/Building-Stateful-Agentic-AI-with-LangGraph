@@ -46,6 +46,7 @@ def client():
 def test_health(client):
     body = client.get("/health").json()
     assert body["status"] == "ok"
+    assert body["review_provider"] and body["review_model"]
 
 
 def test_generate_blog(client):
@@ -55,6 +56,7 @@ def test_generate_blog(client):
     assert body["translated"] is True
     assert body["final_content"].startswith("# [FR] Stateful Agents 101")
     assert body["original_title"] == "Stateful Agents 101"
+    assert body["back_translation"].startswith("# Stateful Agents 101")
     assert body["review_passed"] is True
     assert body["review_notes"] == []
 
@@ -64,6 +66,7 @@ def test_english_blog_has_no_review(client):
     assert body["translated"] is False
     assert body["review_passed"] is None
     assert body["original_content"] is None
+    assert body["back_translation"] is None
 
 
 def test_generate_blog_requires_topic_or_transcript(client):
@@ -105,3 +108,19 @@ def test_missing_api_key_returns_503(monkeypatch):
         response = client.post("/generate_blog", json={"topic": "x"})
     assert response.status_code == 503
     assert "GROQ_API_KEY" in response.json()["detail"]
+
+
+def test_missing_reviewer_key_returns_503(monkeypatch):
+    monkeypatch.setattr(
+        "content_engine.llm.get_settings",
+        lambda: Settings(
+            _env_file=None, llm_provider="demo", review_provider="openai", openai_api_key=None
+        ),
+    )
+    dependencies.get_blog_graph.cache_clear()
+    with TestClient(create_app()) as client:
+        response = client.post("/generate_blog", json={"topic": "x"})
+    dependencies.get_blog_graph.cache_clear()
+    assert response.status_code == 503
+    assert "REVIEW_PROVIDER" in response.json()["detail"]
+    assert "OPENAI_API_KEY" in response.json()["detail"]

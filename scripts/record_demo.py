@@ -754,10 +754,11 @@ def record(provider: str, out: Path, narrator: Narrator | None) -> None:
             b.scene = timeline.scene(
                 "LangGraph DAG: title \u2192 content \u2192 router \u2192 translate \u2192 review",
                 2,
-                "Give it a topic and choose a language. Five agents work through a LangGraph "
+                "Give it a topic and choose a language. Six agents work through a LangGraph "
                 "workflow. One brainstorms the title, one writes the post, a router checks the "
-                "language, a translation agent rewrites it in French, and a reviewer compares "
-                "the translation with the original. The result is a Markdown post to download.",
+                "language, a translation agent rewrites it in French, another translates it "
+                "back into English, and a reviewer checks the translation against the original. "
+                "The result is a Markdown post to download.",
             )
             page.goto(f"http://localhost:{ui_port}/")
             page.get_by_role("button", name="Generate post").wait_for()
