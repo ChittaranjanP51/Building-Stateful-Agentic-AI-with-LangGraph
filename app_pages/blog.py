@@ -10,6 +10,7 @@ STEP_LABELS = {
     "title_agent": "Title brainstorming agent",
     "content_agent": "Content generation agent",
     "translation_agent": "Translation agent",
+    "translation_reviewer": "Translation reviewer",
     "finalize": "Final content",
 }
 
@@ -21,12 +22,15 @@ def step_detail(node: str, values: dict, language: str) -> str:
         return f"Drafted {len(values['content'].split())} words"
     if node == "translation_agent":
         return f"Translated title and body into {language}"
+    if node == "translation_reviewer":
+        problems = len(values["review_notes"])
+        return f"Problems to check: {problems}" if problems else "No problems found"
     return "Assembled the Markdown document"
 
 
 st.caption(
-    "Title agent → content agent → router → translation agent (only for non-English) "
-    "→ final content. Each step is a node in a LangGraph DAG."
+    "Title agent → content agent → router → translation agent and reviewer (only for "
+    "non-English) → final content. Each step is a node in a LangGraph DAG."
 )
 
 with st.form("blog_form"):
@@ -68,7 +72,8 @@ if submitted:
                     state.update(values or {})
                     with st.status(STEP_LABELS.get(node, node), type="step", state="complete"):
                         st.markdown(step_detail(node, values or {}, inputs["language"]))
-            status.update(label="Post ready", state="complete", expanded=False)
+            label = "Post ready" if state.get("review_passed", True) else "Needs review"
+            status.update(label=label, state="complete", expanded=False)
         st.session_state.blog_result = state | {"language": inputs["language"]}
 
 if result := st.session_state.get("blog_result"):
@@ -88,5 +93,22 @@ if result := st.session_state.get("blog_result"):
             icon=":material/download:",
             on_click="ignore",
         )
+    if result.get("translated"):
+        if notes := result["review_notes"]:
+            # Streamlit reads $...$ as LaTeX, so escape prices quoted in a note.
+            st.warning(
+                "\n".join(f"- {note}" for note in notes).replace("$", r"\$"),
+                title="Check the translation before you publish",
+                icon=":material/rule:",
+            )
+        else:
+            st.info(
+                f"The reviewer found no problems. Someone who reads {result['language']} "
+                "should still check it before you publish.",
+                title="Translation reviewed",
+                icon=":material/fact_check:",
+            )
+        with st.expander("Draft before translation"):
+            st.markdown(f"# {result['original_title']}\n\n{result['original_content']}")
     with st.container(border=True):
         st.markdown(result["final_content"])

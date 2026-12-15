@@ -19,6 +19,8 @@ def blog_responder(messages):
     if prompt.startswith("Translate"):
         text = prompt.split("\n\n", 1)[1]
         return f"[FR] {text}"
+    if prompt.startswith("Compare"):
+        return "PASS"
     raise AssertionError(f"unexpected prompt: {prompt[:60]}")
 
 
@@ -35,6 +37,7 @@ def test_english_skips_translation(llm):
     assert state["content"].startswith("Intro paragraph.")  # repeated H1 removed
     assert state["final_content"].startswith("# Stateful Agents 101\n\nIntro paragraph.")
     assert len(llm.calls) == 2
+    assert "review_passed" not in state  # nothing was translated, so nothing to review
 
 
 def test_other_language_routes_through_translation(llm):
@@ -44,7 +47,11 @@ def test_other_language_routes_through_translation(llm):
     assert state["title"] == "[FR] Stateful Agents 101"
     assert state["content"].startswith("[FR] Intro paragraph.")
     assert state["final_content"].startswith("# [FR] Stateful Agents 101")
-    assert len(llm.calls) == 4
+    assert state["original_title"] == "Stateful Agents 101"
+    assert state["original_content"].startswith("Intro paragraph.")
+    assert state["review_passed"] is True
+    assert state["review_notes"] == []
+    assert len(llm.calls) == 5
 
 
 def test_transcript_is_sent_to_the_agents(llm):
@@ -60,7 +67,13 @@ def test_stream_reports_each_node(llm):
         for update in graph.stream({"topic": "x", "language": "Hindi"}, stream_mode="updates")
         for node in update
     ]
-    assert nodes == ["title_agent", "content_agent", "translation_agent", "finalize"]
+    assert nodes == [
+        "title_agent",
+        "content_agent",
+        "translation_agent",
+        "translation_reviewer",
+        "finalize",
+    ]
 
 
 @pytest.mark.parametrize(

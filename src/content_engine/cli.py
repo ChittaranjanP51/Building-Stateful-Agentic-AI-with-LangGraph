@@ -12,6 +12,7 @@ STEP_LABELS = {
     "title_agent": "Title brainstorming agent",
     "content_agent": "Content generation agent",
     "translation_agent": "Translation agent",
+    "translation_reviewer": "Translation reviewer",
     "finalize": "Final content",
 }
 
@@ -45,6 +46,11 @@ def main(argv: list[str] | None = None) -> None:
         for node, values in update.items():
             print(f"[done] {STEP_LABELS.get(node, node)}", file=sys.stderr)
             final.update(values or {})
+
+    if notes := final.get("review_notes"):
+        print("Check the translation before you publish:", file=sys.stderr)
+        for note in notes:
+            print(f"  - {note}", file=sys.stderr)
 
     markdown = final["final_content"]
     if args.output:

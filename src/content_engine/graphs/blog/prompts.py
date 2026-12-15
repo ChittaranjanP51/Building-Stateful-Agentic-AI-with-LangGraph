@@ -53,3 +53,24 @@ TRANSLATE_PROMPT = ChatPromptTemplate.from_messages(
         ),
     ]
 )
+
+REVIEW_PROMPT = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "You are a bilingual editor who checks translations against the original. "
+            "You report problems and never rewrite the text.",
+        ),
+        (
+            "human",
+            "Compare the {language} translation below with the original.\n\n"
+            "Report every place where the meaning changed, and every sentence, list item or "
+            "section that was left out or added. Ignore differences in style or word choice "
+            "that keep the meaning.\n\n"
+            "Write only PASS or FAIL on the first line. After FAIL, add one line per problem, "
+            "starting with '- '. Write it in English and quote the words it is about.\n\n"
+            "<original>\n{original}\n</original>\n\n"
+            "<translation>\n{translation}\n</translation>",
+        ),
+    ]
+)

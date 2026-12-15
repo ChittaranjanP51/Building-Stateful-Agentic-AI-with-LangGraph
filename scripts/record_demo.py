@@ -423,7 +423,7 @@ INTRO_NARRATION = (
     "This is a multi-agent content engine, built with LangGraph, FastAPI and Streamlit, "
     "running locally on a laptop."
 )
-OUTRO_NARRATION = "Topic in. Publish-ready blog out."
+OUTRO_NARRATION = "Topic in. Blog draft out."
 
 
 class Narrator:
@@ -752,12 +752,12 @@ def record(provider: str, out: Path, narrator: Narrator | None) -> None:
 
             # 2. Blog generator
             b.scene = timeline.scene(
-                "LangGraph DAG: title \u2192 content \u2192 router \u2192 translation agents",
+                "LangGraph DAG: title \u2192 content \u2192 router \u2192 translate \u2192 review",
                 2,
-                "Give it a topic and choose a language. Four agents work through a LangGraph "
+                "Give it a topic and choose a language. Five agents work through a LangGraph "
                 "workflow. One brainstorms the title, one writes the post, a router checks the "
-                "language, and a translation agent rewrites it in French. The result is a "
-                "publish-ready post, with a Markdown download.",
+                "language, a translation agent rewrites it in French, and a reviewer compares "
+                "the translation with the original. The result is a Markdown post to download.",
             )
             page.goto(f"http://localhost:{ui_port}/")
             page.get_by_role("button", name="Generate post").wait_for()
@@ -775,7 +775,7 @@ def record(provider: str, out: Path, narrator: Narrator | None) -> None:
             page.wait_for_timeout(250)
             b.scroll(330, steps=4)  # bring the live agent steps into view
             b.wait_until(lambda: page.get_by_role("button", name="Download Markdown").count() > 0)
-            ready = page.get_by_text("Post ready", exact=True)
+            ready = page.get_by_text(re.compile(r"^(Post ready|Needs review)$"))
             if ready.count():
                 b.click(ready.first, hold=0.4)  # expand: one step per agent
                 b.shot(2.2)
@@ -912,7 +912,7 @@ def record(provider: str, out: Path, narrator: Narrator | None) -> None:
         ]
     )
     outro = [
-        ("Topic in. Publish-ready blog out.", 62, "#ffffff"),
+        ("Topic in. Blog draft out.", 62, "#ffffff"),
         (
             "4 LangGraph agents \u00b7 memory \u00b7 tools \u00b7 self-correcting code",
             32,

@@ -54,6 +54,16 @@ def test_generate_blog(client):
     body = response.json()
     assert body["translated"] is True
     assert body["final_content"].startswith("# [FR] Stateful Agents 101")
+    assert body["original_title"] == "Stateful Agents 101"
+    assert body["review_passed"] is True
+    assert body["review_notes"] == []
+
+
+def test_english_blog_has_no_review(client):
+    body = client.post("/generate_blog", json={"topic": "LangGraph"}).json()
+    assert body["translated"] is False
+    assert body["review_passed"] is None
+    assert body["original_content"] is None
 
 
 def test_generate_blog_requires_topic_or_transcript(client):

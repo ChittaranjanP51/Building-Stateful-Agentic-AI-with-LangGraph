@@ -29,6 +29,19 @@ class BlogResponse(BaseModel):
     language: str
     translated: bool
     final_content: str = Field(description="Title and body as one Markdown document.")
+    original_title: str | None = Field(
+        default=None, description="Title before translation. Null for English posts."
+    )
+    original_content: str | None = Field(
+        default=None, description="Body before translation. Null for English posts."
+    )
+    review_passed: bool | None = Field(
+        default=None,
+        description="Whether the translation matched the original. Null for English posts.",
+    )
+    review_notes: list[str] = Field(
+        default=[], description="Problems a person should check before publishing."
+    )
 
 
 class ChatRequest(BaseModel):

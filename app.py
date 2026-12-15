@@ -16,7 +16,7 @@ page = st.navigation(
             title="Blog generator",
             icon=":material/edit_note:",
             help="Turn a topic or transcript into a blog post with a multi-agent LangGraph "
-            "workflow: title, content and optional translation.",
+            "workflow: title, content and an optional, reviewed translation.",
         ),
         st.Page(
             "app_pages/chat.py",

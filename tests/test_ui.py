@@ -18,7 +18,7 @@ def ui_responder(messages):
     if isinstance(prompt, ToolMessage):
         return f"The result is {prompt.text}."
     text = prompt.text
-    if text.startswith(("Brainstorm", "Write a blog post", "Translate")):
+    if text.startswith(("Brainstorm", "Write a blog post", "Translate", "Compare")):
         return blog_responder(messages)
     if text.startswith("Task:"):
         return "```python\nprint(sum(range(10)))\n```"
@@ -49,8 +49,29 @@ def test_blog_page_generates_and_translates(app):
     assert not app.exception
     step_labels = [s.label for s in app.status]
     assert "Translation agent" in step_labels
+    assert "Translation reviewer" in step_labels
+    assert "Post ready" in step_labels
+    assert not app.warning
+    assert "Draft before translation" in [e.label for e in app.expander]
     assert any("# [FR] Stateful Agents 101" in m.value for m in app.markdown)
     assert app.download_button  # Markdown export is offered
+
+
+def test_blog_page_warns_when_the_review_fails(app, monkeypatch):
+    def responder(messages):
+        if messages[-1].text.startswith("Compare"):
+            return 'FAIL\n- "$5" became "$50".'
+        return ui_responder(messages)
+
+    fake = FunctionChatModel(responder=responder, calls=[])
+    monkeypatch.setattr("content_engine.ui.common._cached_llm", lambda *args: fake)
+    app.text_input(key="blog_topic").set_value("LangGraph")
+    app.selectbox(key="blog_language").set_value("French")
+    app.button[0].click().run()
+
+    assert not app.exception
+    assert "Needs review" in [s.label for s in app.status]
+    assert [w.value for w in app.warning] == [r'- "\$5" became "\$50".']
 
 
 def test_chat_page_remembers_the_thread(app):

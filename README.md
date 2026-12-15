@@ -29,8 +29,9 @@ flowchart LR
         T --> C[Content agent]
         C --> R{Router:<br/>translate?}
         R -- non-English --> TR[Translation agent]
+        TR --> RV[Translation reviewer]
         R -- English --> F([Final content])
-        TR --> F
+        RV --> F
     end
     subgraph S3["Stage 3 · FastAPI"]
         API["POST /generate_blog<br/>/chat · /agent · /generate_code"]
@@ -46,13 +47,29 @@ The project includes four LangGraph workflows. Each one covers a core idea:
 
 | Graph | What it shows | Where |
 |---|---|---|
-| **Blog generator** | Multi-agent DAG, shared typed state, conditional routing (the router only sends non-English requests to the translation agent) | [graphs/blog](src/content_engine/graphs/blog/) |
+| **Blog generator** | Multi-agent DAG, shared typed state, conditional routing (the router only sends non-English requests to the translation agent), a reviewer that [checks each translation](#how-translations-are-checked) | [graphs/blog](src/content_engine/graphs/blog/) |
 | **Chat with memory** | Stateful graphs: a checkpointer stores each conversation by `thread_id`; only the last N messages are sent to the model | [graphs/chatbot](src/content_engine/graphs/chatbot/) |
 | **Research agent** | Tool use and reasoning (ReAct loop): the model calls Wikipedia, a safe calculator, a clock and a text-stats tool, then answers | [graphs/tool_agent](src/content_engine/graphs/tool_agent/) |
 | **Coding agent** | Generates Python, **executes it**, reads the error and fixes its own code (up to N attempts) | [graphs/coding](src/content_engine/graphs/coding/) |
 
 Every graph takes the LLM as a parameter, so the provider is a setting, not code. Only
 [llm.py](src/content_engine/llm.py) knows about providers.
+
+### How translations are checked
+
+The workflow keeps the draft from before translation, and a reviewer step compares the two:
+
+- **Sections and numbers** are compared in plain code ([review.py](src/content_engine/graphs/blog/review.py)),
+  so this part doesn't depend on a model. It reads other number formats and scripts: `1,000.5`,
+  `1.000,5` and `१,०००.५` all count as the same number.
+- **Meaning** is compared by the LLM, which answers pass or fail with notes.
+
+The reviewer never edits the text. The UI and the API return its verdict and notes, and the CLI
+prints the notes. An answer that isn't a clear pass counts as a fail.
+
+This is a check, not an approval. The same model translates and reviews, so it can miss its own
+mistakes. A number that was converted (10 million to 1 करोड़) or written as a word is flagged even
+when it's right. Have someone who reads the language check the post before you publish it.
 
 ### LLM providers
 
@@ -109,7 +126,7 @@ Interactive docs are at `/docs` once the API is running.
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | GET | `/health` | | status, model, tracing on/off |
-| POST | `/generate_blog` | `{"topic": "...", "transcript": "...", "language": "French"}`, with a topic, a transcript or both | `title`, `content`, `translated`, `final_content` (Markdown) |
+| POST | `/generate_blog` | `{"topic": "...", "transcript": "...", "language": "French"}`, with a topic, a transcript or both | `title`, `content`, `translated`, `final_content` (Markdown); for translations also `original_title`, `original_content`, `review_passed`, `review_notes` |
 | POST | `/chat` | `{"message": "...", "thread_id": "optional"}` | `reply`, `thread_id` (send it back to continue) |
 | POST | `/agent` | `{"message": "...", "thread_id": "optional"}` | `reply`, `thread_id`, `tool_calls` |
 | POST | `/generate_code` | `{"task": "..."}` | `code`, `stdout`, `stderr`, `success`, `attempts`, `history` |
@@ -176,7 +193,7 @@ can reach the UI or API. The agent then only writes code.
 │   ├── demo_llm.py             # Scripted offline model for demo mode
 │   ├── cli.py                  # `content-engine` command
 │   ├── graphs/
-│   │   ├── blog/               # state.py · prompts.py · nodes.py · graph.py
+│   │   ├── blog/               # state.py · prompts.py · review.py · nodes.py · graph.py
 │   │   ├── chatbot/            # memory via checkpointer + history trimming
 │   │   ├── tool_agent/         # tools.py · graph.py (ReAct loop)
 │   │   └── coding/             # executor.py · prompts.py · state.py · graph.py
@@ -191,7 +208,7 @@ can reach the UI or API. The agent then only writes code.
 ## Development
 
 ```bash
-uv run pytest               # 59 tests: graphs, providers, tools, executor, API, UI; no API key
+uv run pytest               # 89 tests: graphs, providers, tools, executor, API, UI; no API key
 uv run ruff check . && uv run ruff format .
 uv add <package>            # add a dependency (updates pyproject.toml and uv.lock)
 ```

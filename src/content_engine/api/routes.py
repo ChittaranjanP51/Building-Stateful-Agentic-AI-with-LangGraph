@@ -55,7 +55,7 @@ async def health() -> HealthResponse:
 
 @router.post("/generate_blog", response_model=BlogResponse, tags=["content"])
 async def generate_blog(request: BlogRequest, graph: BlogGraph) -> BlogResponse:
-    """Run the multi-agent DAG: title -> content -> (translate?) -> final content."""
+    """Run the multi-agent DAG: title -> content -> (translate -> review?) -> final content."""
     state = await graph.ainvoke(
         {
             "topic": request.topic or "",
@@ -70,6 +70,10 @@ async def generate_blog(request: BlogRequest, graph: BlogGraph) -> BlogResponse:
         language=request.language,
         translated=state.get("translated", False),
         final_content=state["final_content"],
+        original_title=state.get("original_title"),
+        original_content=state.get("original_content"),
+        review_passed=state.get("review_passed"),
+        review_notes=state.get("review_notes", []),
     )
 
 

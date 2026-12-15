@@ -14,3 +14,9 @@ class BlogState(TypedDict, total=False):
     content: str
     translated: bool
     final_content: str
+
+    # Only for translated posts: the draft before translation, and the review of it.
+    original_title: str
+    original_content: str
+    review_passed: bool
+    review_notes: list[str]

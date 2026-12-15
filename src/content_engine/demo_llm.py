@@ -119,6 +119,9 @@ observable.
 - Confiez la mémoire à un checkpointer.
 - Tracez tout avant de passer à l'échelle."""
 
+# Only French is scripted in demo mode; any other language keeps the English text.
+_FRENCH = {"french", "français", "francais", "fr"}
+
 _KNOWN_TITLES_FR = {
     "Building Stateful AI Agents with LangGraph: From Prototype to Production": (
         "Créer des agents IA avec état grâce à LangGraph : du prototype à la production"
@@ -144,13 +147,17 @@ def _blog_reply(prompt: str) -> str | None:
         language = re.match(r"Translate the text below into (.+?)\.", prompt)
         language_name = language.group(1).strip() if language else ""
         text = prompt.split("\n\n", 1)[1] if "\n\n" in prompt else ""
-        if language_name.lower() not in {"french", "français", "francais", "fr"}:
-            return f"[{language_name}] {text}"  # Only French is scripted in demo mode.
+        if language_name.lower() not in _FRENCH:
+            return f"[{language_name}] {text}"
         if "\n" not in text.strip():  # the title
             return _KNOWN_TITLES_FR.get(text.strip(), text)
         topic = re.search(r"\*\*(.+?)\*\*", text)
         topic_en = topic.group(1) if topic else "LangGraph"
         return _BLOG_FR.format(topic=_KNOWN_TOPICS_FR.get(topic_en.lower(), topic_en))
+    if review := re.match(r"Compare the (.+?) translation below", prompt):
+        if review.group(1).strip().lower() in _FRENCH:
+            return "PASS"
+        return "FAIL\n- Demo mode only translates into French, so this text is still English."
     return None
 
 

@@ -72,6 +72,13 @@ def test_demo_blog_in_french(demo):
     assert state["translated"] is True
     assert state["title"].startswith("Créer des agents IA avec état")
     assert "## Modéliser l'agent comme un graphe" in state["final_content"]
+    assert state["review_passed"] is True
+
+
+def test_demo_says_when_it_cannot_translate(demo):
+    state = build_blog_graph(demo).invoke({"topic": "AI agents", "language": "Hindi"})
+    assert state["review_passed"] is False
+    assert "only translates into French" in state["review_notes"][0]
 
 
 def test_demo_chat_uses_memory(demo):

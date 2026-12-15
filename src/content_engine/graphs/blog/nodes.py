@@ -5,7 +5,13 @@ from typing import Literal
 from langchain_core.language_models import BaseChatModel
 from langchain_core.output_parsers import StrOutputParser
 
-from content_engine.graphs.blog.prompts import CONTENT_PROMPT, TITLE_PROMPT, TRANSLATE_PROMPT
+from content_engine.graphs.blog.prompts import (
+    CONTENT_PROMPT,
+    REVIEW_PROMPT,
+    TITLE_PROMPT,
+    TRANSLATE_PROMPT,
+)
+from content_engine.graphs.blog.review import find_mismatches, parse_verdict
 from content_engine.graphs.blog.state import BlogState
 
 ENGLISH_ALIASES = {"", "en", "eng", "english", "en-us", "en-gb"}
@@ -40,6 +46,11 @@ def strip_leading_h1(content: str) -> str:
     return text
 
 
+def to_markdown(title: str, content: str) -> str:
+    """One Markdown document: the title as a heading, then the body."""
+    return f"# {title}\n\n{content.strip()}\n"
+
+
 def needs_translation(language: str | None) -> bool:
     return (language or "").strip().lower() not in ENGLISH_ALIASES
 
@@ -54,6 +65,7 @@ class BlogNodes:
         self.translate_chain = (TRANSLATE_PROMPT | llm | parser).with_config(
             run_name="translate_chain"
         )
+        self.review_chain = (REVIEW_PROMPT | llm | parser).with_config(run_name="review_chain")
 
     def title_agent(self, state: BlogState) -> BlogState:
         raw = self.title_chain.invoke({"source": build_source(state)})
@@ -74,14 +86,30 @@ class BlogNodes:
             ]
         )
         return {
+            "original_title": state["title"],
+            "original_content": state["content"],
             "title": clean_title(title),
             "content": strip_leading_h1(content),
             "translated": True,
         }
 
+    def translation_reviewer(self, state: BlogState) -> BlogState:
+        """Compare the translation with the original draft. Reports, never rewrites."""
+        original = to_markdown(state["original_title"], state["original_content"])
+        translation = to_markdown(state["title"], state["content"])
+        answer = self.review_chain.invoke(
+            {
+                "language": state["language"].strip(),
+                "original": original,
+                "translation": translation,
+            }
+        )
+        notes = find_mismatches(original, translation) + parse_verdict(answer)
+        return {"review_passed": not notes, "review_notes": notes}
+
     @staticmethod
     def finalize(state: BlogState) -> BlogState:
-        return {"final_content": f"# {state['title']}\n\n{state['content'].strip()}\n"}
+        return {"final_content": to_markdown(state["title"], state["content"])}
 
 
 def route_after_content(state: BlogState) -> Literal["translation_agent", "finalize"]:
